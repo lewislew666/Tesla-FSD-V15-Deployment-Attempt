@@ -10,6 +10,10 @@ Reconstruct the road a car just drove over from real KITTI stereo footage, then 
 
 An independent research implementation inspired by Tesla Reality View, unaffiliated with Tesla. The project uses publicly available models and its own trained renderer. [Copyright and attribution](#copyright-and-attribution)
 
+## Seven-camera Reality View experiment
+
+On real Argoverse 2 ring-camera footage, a frozen DINOv3 encoder feeds a one-step renderer for forward and rearward elevated views. On a four-frame held-out clip, calibrated image warping preserved considerably more detail than the trained head. The experiment includes the A100 results, a synchronized visual comparison and a downloadable rendering head. [See the experiment](neural/ring/README.md)
+
 ## How Tesla describes FSD V15 Reality View
 
 ```mermaid

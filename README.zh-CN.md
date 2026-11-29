@@ -10,6 +10,10 @@
 
 本项目独立实现 Tesla Reality View 风格的可视化，与 Tesla 无隶属关系，未使用 Tesla FSD 软件或权重。[版权与署名](#版权与署名)
 
+## 七路环视 Reality View 实验
+
+参考 SanBengZi Reality View，我们用 AV2 的七路实拍、冻结的 DINOv3 和一步 MeanFlow，在同一时间戳生成车后向前、车前向后两个视角。在独立场景的四帧小样本上，标定投影比学习模型保留了更多道路细节。实验页提供七路同步对比动图、A100 实测、训练权重和复现命令。[查看实验与结果](neural/ring/README.md)
+
 ## Tesla FSD V15 如何生成 Reality View
 
 ```mermaid

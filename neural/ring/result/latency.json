@@ -1,0 +1,13 @@
+{
+  "device": "NVIDIA A100-PCIE-40GB",
+  "torch": "2.4.0+cu118",
+  "warmups": 10,
+  "repeats": 50,
+  "chunk_frames": 4,
+  "views_per_frame": 2,
+  "cameras": 7,
+  "median_ms_per_chunk": 16.857067123055458,
+  "p95_ms_per_chunk": 21.79693914949894,
+  "first_to_last_exposure_ms": 149.999992,
+  "peak_allocated_bytes": 144072704
+}

@@ -4,7 +4,7 @@ Build a third-person road view from real Argoverse 2 recordings. The five-second
 
 [![Five seconds of synchronized AV2 footage with two Model Y views, measured occupied surfaces and seven recorded cameras](neural/ring/result/model-y-occupancy.webp)](neural/ring/result/model-y-occupancy.mp4)
 
-**50 frames · 10 Hz · 5.000 s.** The two large panels look forward and rearward. At right, only surfaces measured by stereo are colored. The bottom strip shows the source cameras. [Play MP4](neural/ring/result/model-y-occupancy.mp4) · [Pipeline and reproduction](neural/ring/README.md#occupancy-and-model-y) · [Earlier KITTI demo](neural/chase/result/sync.mp4) · [中文说明](README.zh-CN.md)
+**50 frames · 10 Hz · 5.000 s.** The two large panels look forward and rearward. Each 384 × 384 view samples real camera texture at occupancy-guided depths. The right-hand panels show where stereo measurements support the depth estimate. The bottom strip shows the source cameras. [Play MP4](neural/ring/result/model-y-occupancy.mp4) · [Before and after](neural/ring/result/texture-comparison.mp4) · [Pipeline and reproduction](neural/ring/README.md#occupancy-and-model-y) · [Earlier KITTI demo](neural/chase/result/sync.mp4) · [中文说明](README.zh-CN.md)
 
 AV2 imagery © 2021 Argo AI, LLC. The visualizations adapt the original footage under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 

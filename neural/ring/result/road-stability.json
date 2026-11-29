@@ -1,0 +1,16 @@
+{
+  "adjacent_pairs": 49,
+  "comparison_size": [
+    160,
+    160
+  ],
+  "metric": "mean absolute RGB difference on pose-aligned ground, 0 to 255",
+  "previous": {
+    "forward": 8.325,
+    "rearward": 8.282
+  },
+  "updated": {
+    "forward": 4.212,
+    "rearward": 4.759
+  }
+}

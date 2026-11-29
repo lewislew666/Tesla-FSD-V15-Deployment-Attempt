@@ -4,7 +4,7 @@
 
 [![五秒同步演示，两个 Model Y 虚拟机位、实测占用表面和七路 AV2 实拍](neural/ring/result/model-y-occupancy.webp)](neural/ring/result/model-y-occupancy.mp4)
 
-**50 帧 · 10 Hz · 5.000 秒。** 左侧两幅分别向前和向后看；右侧小图只画双目测得的表面，底部是对应时刻的七路实拍。[播放 MP4](neural/ring/result/model-y-occupancy.mp4) · [技术流程与复现](neural/ring/README.md#occupancy-and-model-y) · [原 KITTI 演示](neural/chase/result/sync.mp4) · [English](README.md)
+**50 帧 · 10 Hz · 5.000 秒。** 前视和后视均以 384 × 384 渲染。体素估计表面深度，逐像素从原始相机取色。右侧小图标出有双目深度支撑的区域，底部是七路实拍。[播放 MP4](neural/ring/result/model-y-occupancy.mp4) · [同帧改前 / 改后](neural/ring/result/texture-comparison.mp4) · [技术流程与复现](neural/ring/README.md#occupancy-and-model-y) · [原 KITTI 演示](neural/chase/result/sync.mp4) · [English](README.md)
 
 AV2 影像 © 2021 Argo AI, LLC。演示由原始录像改编，遵循 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
 

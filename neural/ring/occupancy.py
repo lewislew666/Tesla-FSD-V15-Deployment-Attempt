@@ -9,9 +9,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from prepare import CAMS, fetch, listing, render, virtual_camera
+from prepare import CAMS, fetch, listing
 from pyarrow import feather
 from scipy.spatial.transform import Rotation
+from surfaces import texture_view
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "baselines/stereo"))
@@ -88,71 +89,10 @@ class StereoRig:
             for im, maps in zip(pair, self.maps)
         ]
         depth = stereo(*rect, self.fb, 40.0, 128)
-        grid, points, rgb = occupancy(depth, rect[0], self.lookup)
+        grid, points, _ = occupancy(depth, rect[0], self.lookup)
         ego = apply(points, self.ego_from_grid)
         keep = (abs(ego[:, 1]) > 1.15) | (ego[:, 0] > 4) | (ego[:, 0] < -2.5)
-        return grid, ego[keep], rgb[keep]
-
-
-def color_surfaces(city_points, stereo_rgb, images, intr, city_from_cams):
-    """Sample the most front-facing ring observation at each measured surface."""
-    rgb = stereo_rgb.copy()
-    best = np.zeros(len(rgb))
-    for cam, image, pose in zip(CAMS, images, city_from_cams):
-        pts = apply(city_points, np.linalg.inv(pose))
-        z = pts[:, 2]
-        k = intr[cam]
-        u = np.rint(k["fx_px"] * pts[:, 0] / np.maximum(z, 0.01) + k["cx_px"]).astype(
-            int
-        )
-        v = np.rint(k["fy_px"] * pts[:, 1] / np.maximum(z, 0.01) + k["cy_px"]).astype(
-            int
-        )
-        h, w = image.shape[:2]
-        ids = np.flatnonzero((z > 0.2) & (u >= 0) & (u < w) & (v >= 0) & (v < h))
-        # Cull farther surfaces competing for the same eight-pixel source tile.
-        bins_w = (w + 7) // 8
-        bins = (v[ids] // 8) * bins_w + u[ids] // 8
-        nearest = np.full(bins_w * ((h + 7) // 8), np.inf)
-        np.minimum.at(nearest, bins, z[ids])
-        ids = ids[z[ids] <= nearest[bins] + STEP]
-        score = z[ids] / np.linalg.norm(pts[ids], axis=1)
-        use = score > best[ids]
-        best[ids[use]] = score[use]
-        ids = ids[use]
-        rgb[ids] = image[v[ids], u[ids]]
-    return rgb
-
-
-def raster(points, colors, direction):
-    eye, axes = virtual_camera(direction)
-    local = (points - eye) @ axes.T
-    local, colors = local[local[:, 2] > 0.3], colors[local[:, 2] > 0.3]
-    z = local[:, 2]
-    xy = np.rint(152 * local[:, :2] / z[:, None] + 79.5).astype(int)
-    # Rasterize each occupied cell with a depth-scaled footprint and z-buffer.
-    radius = np.clip(np.ceil(152 * STEP * 0.5 / z), 1, 4).astype(int)
-    order = np.argsort(z)
-    xy, radius, colors = xy[order], radius[order], colors[order]
-    rank = np.arange(len(colors), dtype=np.float32)
-    # Keep a four-pixel border so splats centered just outside the view survive.
-    idx = xy + 4
-    inside = ((idx >= 0) & (idx < 168)).all(axis=1)
-    best = np.full((168, 168), np.inf, np.float32)
-    for r in range(1, 5):
-        sel = inside & (radius == r)
-        layer = np.full_like(best, np.inf)
-        x, y = idx[sel].T
-        np.minimum.at(layer, (y, x), rank[sel])
-        dy, dx = np.ogrid[-r : r + 1, -r : r + 1]
-        disk = np.uint8(dx * dx + dy * dy <= r * r)
-        layer = cv2.erode(layer, disk, borderType=cv2.BORDER_REPLICATE)
-        best = np.minimum(best, layer)
-    best = best[4:-4, 4:-4]
-    mask = best < len(colors)
-    image = np.zeros((160, 160, 3), np.uint8)
-    image[mask] = colors[best[mask].astype(int)]
-    return image, mask
+        return grid, ego[keep]
 
 
 def main():
@@ -179,7 +119,12 @@ def main():
     start = (len(times_by_camera[0]) - span) // 2
     if start < 0:
         raise ValueError("Requested interval exceeds log length")
-    stamps = times_by_camera[0][start : start + span : args.stride]
+    # Prime the causal history with up to two seconds preceding the published interval.
+    interval_ns = np.median(np.diff(times_by_camera[0])) * args.stride
+    warmup = min(start // args.stride, int(np.ceil(2_000_000_000 / interval_ns)))
+    stamps = times_by_camera[0][
+        start - warmup * args.stride : start + span : args.stride
+    ]
     groups = np.stack(
         [t[np.abs(t[:, None] - stamps).argmin(0)] for t in times_by_camera], 1
     )
@@ -205,7 +150,7 @@ def main():
     grid_dir = args.out / "grids"
     grid_dir.mkdir(exist_ok=True)
     history = deque()
-    ring, warps, warp_masks, guides, masks, stats = [], [], [], [], [], []
+    ring, textures, visible, supports, stats = [], [], [], [], []
 
     def download(item):
         c, t = item
@@ -215,22 +160,30 @@ def main():
     with ThreadPoolExecutor(20) as pool:
         paths = iter(pool.map(download, items))
         for i, group in enumerate(groups):
+            frame_paths = [next(paths) for _ in names]
             images = [
-                cv2.cvtColor(cv2.imread(str(next(paths))), cv2.COLOR_BGR2RGB)
-                for _ in names
+                cv2.cvtColor(cv2.imread(str(path)), cv2.COLOR_BGR2RGB)
+                for path in frame_paths
             ]
+            grid, pts = rig.reconstruct(images[-2:])
+            city_from_stereo_ego = transform(poses[int(group[-1])])
+            city_from_view_ego = transform(poses[int(group[0])])
+            city_points = apply(pts, city_from_stereo_ego)
+            camera_poses = [
+                transform(poses[int(t)]) @ transform(extr[c])
+                for c, t in zip(CAMS, group)
+            ]
+            history.append((group[-1], city_points, frame_paths[:7], camera_poses))
+            while history and history[0][0] < group[-1] - 2_000_000_000:
+                history.popleft()
+            if i < warmup:
+                continue
             ring.append(
                 [
                     cv2.resize(im, (160, 96), interpolation=cv2.INTER_AREA)
                     for im in images[:7]
                 ]
             )
-            projected = [render(images[:7], intr, extr, d) for d in (1, -1)]
-            warps.append([v[0] for v in projected])
-            warp_masks.append([v[1] for v in projected])
-            grid, pts, rgb = rig.reconstruct(images[-2:])
-            city_from_stereo_ego = transform(poses[int(group[-1])])
-            city_from_view_ego = transform(poses[int(group[0])])
             np.savez_compressed(
                 grid_dir / f"{group[0]}.npz",
                 grid=grid,
@@ -239,44 +192,47 @@ def main():
                 city_from_grid=city_from_stereo_ego @ rig.ego_from_grid,
                 stereo_timestamp_ns=group[-1],
             )
-            city_points = apply(pts, city_from_stereo_ego)
-            camera_poses = [
-                transform(poses[int(t)]) @ transform(extr[c])
-                for c, t in zip(CAMS, group)
-            ]
-            rgb = color_surfaces(city_points, rgb, images[:7], intr, camera_poses)
-            history.append((group[-1], city_points, rgb))
-            while history and history[0][0] < group[-1] - 2_000_000_000:
-                history.popleft()
             pts = apply(
                 np.concatenate([h[1] for h in history]),
                 np.linalg.inv(city_from_view_ego),
-            )
-            colors = np.concatenate([h[2] for h in history])
-            views = [raster(pts, colors, d) for d in (1, -1)]
-            guides.append([v[0] for v in views])
-            masks.append([v[1] for v in views])
+            ).astype("f")
+            observations = [(images[:7], camera_poses)]
+            for lag_ns in (800_000_000, 1_600_000_000):
+                entry = min(history, key=lambda h: abs(group[-1] - lag_ns - h[0]))
+                if abs(group[-1] - lag_ns - entry[0]) > 150_000_000:
+                    continue
+                past = [
+                    cv2.cvtColor(cv2.imread(str(path)), cv2.COLOR_BGR2RGB)
+                    for path in entry[2]
+                ]
+                observations.append((past, entry[3]))
+            views = [
+                texture_view(pts, d, observations, city_from_view_ego, intr)
+                for d in (1, -1)
+            ]
+            textures.append([v[0] for v in views])
+            visible.append([v[1] for v in views])
+            supports.append([v[1] & v[2] for v in views])
             stats.append(
                 {
                     "timestamp_ns": int(group[0]),
                     "occupied": int((grid == 1).sum()),
                     "free": int((grid == 0).sum()),
                     "unknown": int((grid < 0).sum()),
-                    "coverage": [float(v[1].mean()) for v in views],
+                    "coverage": [float(mask.mean()) for mask in supports[-1]],
                 }
             )
             if i % 10 == 0:
                 print(i, stats[-1], flush=True)
     np.savez_compressed(
-        args.out / "clip.npz", ring=ring, timestamps=groups[:, :7], cameras=CAMS
+        args.out / "clip.npz", ring=ring, timestamps=groups[warmup:, :7], cameras=CAMS
     )
     np.savez_compressed(
         args.out / "occupancy.npz",
-        timestamps=groups[:, :7],
-        guide=guides,
-        mask=masks,
-        warp=warps,
-        warp_mask=warp_masks,
+        timestamps=groups[warmup:, :7],
+        texture=textures,
+        visible=visible,
+        support=supports,
     )
     (args.out / "occupancy.json").write_text(
         json.dumps(
@@ -285,6 +241,7 @@ def main():
                 "split": args.split,
                 "voxel_m": STEP,
                 "history_s": 2,
+                "warmup_frames": warmup,
                 "stereo_focal_baseline": rig.fb,
                 "frames": stats,
             },

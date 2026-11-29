@@ -8,18 +8,29 @@
 flowchart LR
     S["AV2 front stereo pair"] --> D["Rectify + original StereoSGBM matcher"]
     D --> V["Original KITTI 20 cm occupancy grid"]
-    V --> P["Align occupied cells by ego pose, retain 2 s, depth-test both views"]
-    R["Seven ring cameras"] --> W["Calibrated ground and far-plane RGB"]
-    R --> N["Frozen DINOv3 + published one-step head"]
-    P --> C["Measured RGB first, ring warp second, generated fill last"]
-    W --> C
-    N --> C
+    V --> P["Pose-aligned road and side planes + locally supported inverse depth"]
+    R["Current and past calibrated ring RGB"] --> W["Bilinear camera texture at each virtual pixel"]
+    P --> W
+    W --> C["Visibility-weighted image composite at 384 × 384"]
+    R --> N["Current four-frame DINOv3 / MeanFlow chunk"]
+    N --> H["Fill pixels without a usable source"]
+    H --> C
     C --> M["Project metric Model Y and export at camera timestamps"]
 ```
 
 This sequence spans 50 frames at 10 Hz from AV2 validation log `02678d04-cc9f-3148-9f95-1ba66347dff9`. Stereo depth comes from the two dedicated, synchronized front cameras. The seven ring cameras supply surround appearance. We rectify the stereo pair using its AV2 calibration, run the repository’s left/right-consistent matcher, and call the same voxel projection and occupancy functions as the KITTI baseline. Each frame exports a metric grid distinguishing unknown, free and occupied cells, plus the transform from grid coordinates to AV2 city coordinates. [Stereo matcher](../../baselines/stereo/demo.py) · [Original voxel reconstruction](../../baselines/stereo/kitti.py) · [AV2 camera model](https://github.com/argoverse/av2-api/blob/main/src/av2/geometry/camera/pinhole_camera.py)
 
-The seven color cameras texture occupied cells using their individual exposure poses and a source-depth visibility check. The renderer projects current and prior colored occupied cells into each virtual camera and keeps the nearest observation per pixel. The rearward view starts with little coverage and gains surfaces as the car drives past them. Where stereo has no support, the compositor samples the calibrated ring-image warp, then uses the existing learned output for remaining holes. The Model Y is an illustration placed at the ego origin. The right-hand panels expose the stereo support before compositing. Across the 50 frames, measured surfaces cover 68.3% of the forward image and 49.5% of the rearward image before the car is drawn. The two-second history can leave traces of moving objects, and the planar fallback can stretch buildings. Coverage measures image support, not 3D accuracy. [Example 20 cm grid](result/occupancy-frame000.npz) · [Per-frame reconstruction](result/occupancy-metrics.json) · [Video timestamps and source fractions](result/occupancy-demo.json)
+### From occupied cells to camera texture
+
+Both virtual views render at **384 × 384**. Each occupied cell contributes a 3D position. The renderer fits a road plane to low stereo returns and vertical planes to elevated returns along each side of the road. Consistent neighboring returns refine inverse depth on a 96 × 96 grid. The correction is bounded to keep isolated disparity errors from bending a whole lane or facade. Unsupported rays use the fitted planes or a distant surface.
+
+For each virtual pixel, the renderer projects its estimated 3D position into the original color images, tests source visibility against occupied points and samples the image bilinearly. It weights cameras by viewing angle, distance to the virtual eye and distance from the sensor border. It also samples exposures about 0.8 and 1.6 seconds earlier when available. Up to two seconds of preceding footage initialize the geometry and texture history before the clip starts. The trained one-step head fills the remaining pixels. The procedural Model Y is drawn last. [Surface and texture implementation](surfaces.py)
+
+[![At 2.70 seconds the old and updated renderers show the same two views. The road markings and bridge texture can be compared at the same instant.](result/texture-comparison.jpg)](result/texture-comparison.mp4)
+
+**Same-clip check.** In the comparison above, the original color-splat renderer is on top and the updated renderer is below. Both use the same 50 output timestamps. The new renderer also reads the preceding two seconds to initialize its history. To check flicker on the road, we resize both runs to 160 × 160 per view, project a ground patch into the next frame using recorded ego motion, and compare RGB on a 0–255 scale. The patch extends 3–12 m ahead or behind the ego origin and 3 m to either side. The mean over 49 adjacent pairs is **8.32 → 4.21** in the forward view and **8.28 → 4.76** in the rearward view. This measures local temporal consistency on an assumed ground plane. There is no overhead ground truth for 3D accuracy. [Measurements](result/road-stability.json) · [Evaluation code](road_stability.py)
+
+The right-hand panels show camera texture where neighboring stereo measurements supported the depth estimate. Averaged before the Model Y overlay, these regions account for **73.2%** of the forward view and **54.8%** of the rearward view. Thin objects, bridge edges and moving traffic can still warp or double across source views. [Example occupancy grid](result/occupancy-frame000.npz) · [Per-frame support](result/occupancy-metrics.json) · [Video timestamps and source fractions](result/occupancy-demo.json)
 
 From the repository root, use the DINOv3 checkout and checkpoint in the setup section below. Install `imageio-ffmpeg` for timestamped MP4 export. The example runs on CPU. CUDA can be selected for neural inference.
 

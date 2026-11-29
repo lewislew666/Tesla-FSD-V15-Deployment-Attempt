@@ -1,12 +1,12 @@
 # Tesla FSD V15 Deployment Attempt
 
-Reconstruct the road a car just drove over from real KITTI stereo footage, then render a synchronized chase-camera view with conditional diffusion.
+Build a third-person road view from real Argoverse 2 recordings. The five-second demo follows a procedural Tesla Model Y through a held-out drive using 20 cm stereo occupancy, seven ring cameras and one-step DINOv3-conditioned rendering.
 
-[Watch the synchronized demo](neural/chase/result/sync.mp4) · [Renderer diagram](#chase-renderer-pipeline) · [Reproduce the clip](#try-it) · [中文说明](README.zh-CN.md)
+[![Five seconds of synchronized AV2 footage with two Model Y views, measured occupied surfaces and seven recorded cameras](neural/ring/result/model-y-occupancy.webp)](neural/ring/result/model-y-occupancy.mp4)
 
-[![Our chase camera on KITTI with the recorded front-camera view inset](media/kitti-chase-camera.webp)](neural/chase/result/sync.mp4)
+**50 frames · 10 Hz · 5.000 s.** The two large panels look forward and rearward. At right, only surfaces measured by stereo are colored. The bottom strip shows the source cameras. [Play MP4](neural/ring/result/model-y-occupancy.mp4) · [Pipeline and reproduction](neural/ring/README.md#occupancy-and-model-y) · [Earlier KITTI demo](neural/chase/result/sync.mp4) · [中文说明](README.zh-CN.md)
 
-*KITTI Raw drive 0001 · 68 frames · 7.016 seconds. The inset is the recorded front camera. The main view is an offline render from a fixed virtual camera.*
+AV2 imagery © 2021 Argo AI, LLC. The visualizations adapt the original footage under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
 An independent research implementation inspired by Tesla Reality View, unaffiliated with Tesla. The project uses publicly available models and its own trained renderer. [Copyright and attribution](#copyright-and-attribution)
 

@@ -1,12 +1,12 @@
 # Tesla FSD V15 Deployment Attempt（Tesla FSD V15 尝试部署）
 
-用 KITTI 的真实双目行车录像，把前相机刚刚驶过的路面重建到车后，再以条件扩散生成与实拍同步的第三人称跟车画面。
+用真实 Argoverse 2 行车录像，从车外看一辆程序绘制的 Tesla Model Y 驶过街道。五秒演示把前向双目重建的 20 厘米占用体素、七路环视实拍和 DINOv3 条件生成合到同一时间轴。
 
-[播放同步演示](neural/chase/result/sync.mp4) · [渲染流程图](#跟车渲染流程) · [复现视频](#复现跟车视频) · [English](README.md)
+[![五秒同步演示，两个 Model Y 虚拟机位、实测占用表面和七路 AV2 实拍](neural/ring/result/model-y-occupancy.webp)](neural/ring/result/model-y-occupancy.mp4)
 
-[![跟车画面与同刻 KITTI 前视实拍](media/kitti-chase-camera.webp)](neural/chase/result/sync.mp4)
+**50 帧 · 10 Hz · 5.000 秒。** 左侧两幅分别向前和向后看；右侧小图只画双目测得的表面，底部是对应时刻的七路实拍。[播放 MP4](neural/ring/result/model-y-occupancy.mp4) · [技术流程与复现](neural/ring/README.md#occupancy-and-model-y) · [原 KITTI 演示](neural/chase/result/sync.mp4) · [English](README.md)
 
-*KITTI Raw 0001，68 帧，7.016 秒。小窗是同刻前相机实拍，主画面是固定虚拟机位的离线渲染。*
+AV2 影像 © 2021 Argo AI, LLC。演示由原始录像改编，遵循 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
 
 本项目独立实现 Tesla Reality View 风格的可视化，与 Tesla 无隶属关系，未使用 Tesla FSD 软件或权重。[版权与署名](#版权与署名)
 

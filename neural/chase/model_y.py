@@ -19,7 +19,8 @@ def screen(points):
     return np.rint(SCALE * np.stack([u, v], axis=-1)).astype(np.int32), depth
 
 
-def model_y():
+def model_y(screen=screen, size=(W, H), front_view=False):
+    width, height = size
     # Each station specifies distance from the body centre, half-width,
     # shoulder height, crown height, and the relative width of the upper cabin.
     stations = np.array([
@@ -99,12 +100,20 @@ def model_y():
         for a,b in zip(np.linspace(-1,1,25)[:-1],np.linspace(-1,1,25)[1:]):
             face([tail(a*w0,h0),tail(b*w0,h0),tail(b*w1,h1),tail(a*w1,h1)],col)
 
-    rgba=np.zeros((H*SCALE,W*SCALE,4),np.uint8)
+    if front_view:
+        for h0,h1,w0,w1,col in [(.22,.34,.67,.80,[51,57,60]),(.34,.51,.80,.79,[162,172,177]),
+                                 (.51,.65,.79,.64,[212,217,217])]:
+            face([(-w0,2.36,h0),(w0,2.36,h0),(w1,2.39,h1),(-w1,2.39,h1)],col)
+        face([(-.68,2.345,.66),(.68,2.345,.66),(.68,2.345,.69),(-.68,2.345,.69)],[235,241,242])
+    rgba=np.zeros((height*SCALE,width*SCALE,4),np.uint8)
     shadow,_=screen([(-.93,-2.37,.01),(.93,-2.37,.01),(.93,2.32,.01),(-.93,2.32,.01)])
     cv2.fillConvexPoly(rgba,shadow,(21,24,27,112))
     rgba=cv2.GaussianBlur(rgba,(27,27),0)
     for _,xy,color in sorted(faces,key=lambda f:-f[0]):
         cv2.fillPoly(rgba,[xy],color+(255,))
+
+    if front_view:
+        return cv2.resize(rgba,size,interpolation=cv2.INTER_AREA)
 
     # Camera always trails the vehicle; hatch trim is visible in this view.
     def trim(xs,hs,thickness,color):
@@ -122,4 +131,4 @@ def model_y():
     for i,letter in enumerate("TESLA"):
         pos,_=screen([tail((i-2)*.081-.024,.747,.022)])
         cv2.putText(rgba,letter,tuple(pos[0]),cv2.FONT_HERSHEY_SIMPLEX,.18,(54,59,64,255),1,cv2.LINE_AA)
-    return cv2.resize(rgba,(W,H),interpolation=cv2.INTER_AREA)
+    return cv2.resize(rgba,size,interpolation=cv2.INTER_AREA)

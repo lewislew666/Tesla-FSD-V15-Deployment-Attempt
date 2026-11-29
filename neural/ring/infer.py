@@ -19,8 +19,16 @@ def main():
     for name in ("clip", "checkpoint", "meta-repo", "head", "out"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
+    p.add_argument("--occupancy", type=Path, help="Guidance pack built by occupancy.py")
+    p.add_argument(
+        "--demo", action="store_true", help="Export the synchronized Model Y comparison"
+    )
     p.add_argument("--benchmark", action="store_true")
     a = p.parse_args()
+    if a.demo and not a.occupancy:
+        p.error("--demo requires --occupancy")
+    if a.benchmark and a.occupancy:
+        p.error("The model-only benchmark requires omitting --occupancy")
     torch.set_num_threads(4)
     torch.manual_seed(993)
     encoder = (
@@ -32,7 +40,8 @@ def main():
     model.load_state_dict(torch.load(a.head, weights_only=True, map_location="cpu"))
     with np.load(a.clip) as pack:
         rgb = torch.from_numpy(pack["ring"]).permute(0, 1, 4, 2, 3)
-        stamps = pack["timestamps"][:, 0]
+        camera_stamps = pack["timestamps"]
+        stamps = camera_stamps[:, 0]
     if len(rgb) < CLIP or rgb.shape[1:] != (7, 3, 96, 160):
         raise ValueError(
             "Expected at least four synchronized RGB frames from seven cameras"
@@ -53,15 +62,32 @@ def main():
             views, size=(160, 160), mode="bilinear", align_corners=False
         ).unflatten(0, (CLIP, 2))
 
-    frames = []
+    occ = None
+    if a.occupancy:
+        from occ_view import OccupancyView, panel, save_demo
+
+        occ = OccupancyView(a.occupancy, camera_stamps)
+    frames, panels = [], []
     for start in range(0, len(rgb), CLIP):
         end = min(start + CLIP, len(rgb))
         views = predict(rgb[end - CLIP : end])[start - (end - CLIP) :]
-        for pair in views:
-            side_by_side = torch.cat(tuple(pair), dim=-1).permute(1, 2, 0)
-            frames.append(
-                Image.fromarray((255 * side_by_side).round().byte().cpu().numpy())
-            )
+        for i, pair in enumerate(views, start):
+            images = (255 * pair.permute(0, 2, 3, 1)).round().byte().cpu().numpy()
+            if occ is not None:
+                images = occ.composite(i, images)
+                if a.demo:
+                    panels.append(
+                        panel(
+                            i,
+                            (stamps[i] - stamps[0]) / 1e9,
+                            rgb[i].permute(0, 2, 3, 1).numpy(),
+                            images,
+                            occ,
+                        )
+                    )
+            frames.append(Image.fromarray(np.concatenate(images, axis=1)))
+    if a.demo:
+        save_demo(panels, stamps, a.out, occ)
     offsets = np.rint((stamps - stamps[0]) / 1e6).astype(int)
     durations = np.diff(offsets).tolist()
     frames[0].save(

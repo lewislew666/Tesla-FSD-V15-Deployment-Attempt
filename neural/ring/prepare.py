@@ -64,24 +64,34 @@ def fetch(local, key):
     return path
 
 
+def virtual_camera(direction):
+    """Return eye and the right, down, forward axes in AV2 ego coordinates."""
+    a = np.deg2rad(23)
+    axes = np.array(
+        [
+            [0, -direction, 0],
+            [-direction * np.sin(a), 0, -np.cos(a)],
+            [direction * np.cos(a), 0, -np.sin(a)],
+        ]
+    )
+    return np.array([-8 * direction, 0, 4.5]), axes
+
+
 def render(images, intrinsics, extrinsics, direction):
     # Ego axes are forward, left, up. Use ground intersections below the
     # horizon and a finite far plane elsewhere. This is approximate geometry.
     size = 160
     y, x = np.indices((size, size))
-    a = np.deg2rad(23)
-    right = (x + 0.5 - size / 2) / 152
-    down = (y + 0.5 - size / 2) / 152
-    ray = np.stack(
-        [
-            direction * (np.cos(a) - down * np.sin(a)),
-            -direction * right,
-            -np.sin(a) - down * np.cos(a),
-        ],
-        -1,
+    eye, axes = virtual_camera(direction)
+    ray = (
+        np.stack(
+            [(x + 0.5 - size / 2) / 152, (y + 0.5 - size / 2) / 152, np.ones_like(x)],
+            -1,
+        )
+        @ axes
     )
-    distance = np.minimum(75, 4.5 / np.maximum(-ray[..., 2], 0.001))
-    xyz = np.array([-8 * direction, 0, 4.5]) + ray * distance[..., None]
+    distance = np.minimum(75, eye[2] / np.maximum(-ray[..., 2], 0.001))
+    xyz = eye + ray * distance[..., None]
     weights = []
     samples = []
     for camera, image in zip(CAMS, images):

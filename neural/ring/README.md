@@ -1,5 +1,40 @@
 # Seven real cameras, two virtual views
 
+## Occupancy and Model Y
+
+[![Five seconds of real AV2 ring cameras and two reconstructed Model Y views](result/model-y-occupancy.webp)](result/model-y-occupancy.mp4)
+
+```mermaid
+flowchart LR
+    S["AV2 front stereo pair"] --> D["Rectify + original StereoSGBM matcher"]
+    D --> V["Original KITTI 20 cm occupancy grid"]
+    V --> P["Align occupied cells by ego pose, retain 2 s, depth-test both views"]
+    R["Seven ring cameras"] --> W["Calibrated ground and far-plane RGB"]
+    R --> N["Frozen DINOv3 + published one-step head"]
+    P --> C["Measured RGB first, ring warp second, generated fill last"]
+    W --> C
+    N --> C
+    C --> M["Project metric Model Y and export at camera timestamps"]
+```
+
+This sequence spans 50 frames at 10 Hz from AV2 validation log `02678d04-cc9f-3148-9f95-1ba66347dff9`. Stereo depth comes from the two dedicated, synchronized front cameras. The seven ring cameras supply surround appearance. We rectify the stereo pair using its AV2 calibration, run the repository’s left/right-consistent matcher, and call the same voxel projection and occupancy functions as the KITTI baseline. Each frame exports a metric grid distinguishing unknown, free and occupied cells, plus the transform from grid coordinates to AV2 city coordinates. [Stereo matcher](../../baselines/stereo/demo.py) · [Original voxel reconstruction](../../baselines/stereo/kitti.py) · [AV2 camera model](https://github.com/argoverse/av2-api/blob/main/src/av2/geometry/camera/pinhole_camera.py)
+
+The seven color cameras texture occupied cells using their individual exposure poses and a source-depth visibility check. The renderer projects current and prior colored occupied cells into each virtual camera and keeps the nearest observation per pixel. The rearward view starts with little coverage and gains surfaces as the car drives past them. Where stereo has no support, the compositor samples the calibrated ring-image warp, then uses the existing learned output for remaining holes. The Model Y is an illustration placed at the ego origin. The right-hand panels expose the stereo support before compositing. Across the 50 frames, measured surfaces cover 68.3% of the forward image and 49.5% of the rearward image before the car is drawn. The two-second history can leave traces of moving objects, and the planar fallback can stretch buildings. Coverage measures image support, not 3D accuracy. [Example 20 cm grid](result/occupancy-frame000.npz) · [Per-frame reconstruction](result/occupancy-metrics.json) · [Video timestamps and source fractions](result/occupancy-demo.json)
+
+From the repository root, use the DINOv3 checkout and checkpoint in the setup section below. Install `imageio-ffmpeg` for timestamped MP4 export. The example runs on CPU. CUDA can be selected for neural inference.
+
+```sh
+python -m pip install imageio-ffmpeg
+python neural/ring/occupancy.py --cache data/av2-raw --out run-ring-occ --frames 50 --stride 2
+python neural/ring/infer.py --clip run-ring-occ/clip.npz --occupancy run-ring-occ/occupancy.npz \
+  --checkpoint "$checkpoint" --meta-repo vendor/dinov3 --head neural/ring/result/ring-flow.pt \
+  --out run-ring-occ/video --demo --device cpu
+```
+
+The first command-line program writes the source clip, synchronized guides, and per-frame grids in `grids/`. Cell centers in grid coordinates are `origin + (index + 0.5) * voxel_m`. Apply the saved `city_from_grid` transform to compare cells across frames. The second program writes an MP4, an animated WebP, and the video timing record. It verifies MP4 presentation timestamps against the front-center camera and decodes the video before returning. The A100 timing further below measures the neural-only path.
+
+## Four-frame neural baseline
+
 Each column in the top strip is a recorded AV2 camera. Below it, each virtual pose has a projection target and a one-step prediction from the published head. The animation uses the front-center camera timestamps. This held-out excerpt lasts 0.20 s including the last frame’s display interval. Black areas in the comparison mark pixels outside the projection support.
 
 ![Four-frame synchronized validation clip with all seven camera inputs, forward and rearward targets and DINOv3-conditioned predictions](result/comparison.webp)
@@ -22,7 +57,7 @@ flowchart LR
     T -. training and evaluation .-> M
 ```
 
-The camera behind the vehicle looks forward. The camera ahead looks rearward. Both sit 4.5 m above the ego origin at a longitudinal offset of 8 m and pitch down 23°. Both poses are rendered at every timestamp. The projection assumes a level road and a far surface at up to 75 m. Upright objects can stretch and occluded surfaces can be missing. This branch has no occupancy or depth input. The repository’s stereo occupancy reconstruction and Model Y composite belong to the [KITTI demo](../../README.md#chase-renderer-pipeline).
+The camera behind the vehicle looks forward. The camera ahead looks rearward. Both sit 4.5 m above the ego origin at a longitudinal offset of 8 m and pitch down 23°. Both poses are rendered at every timestamp. The projection assumes a level road and a far surface at up to 75 m. Upright objects can stretch and occluded surfaces can be missing. The neural-only baseline reads ring RGB. The five-second demo above adds measured occupancy in the compositor.
 
 The encoder sees seven resized images per timestamp. The head mixes their patch features and uses a cumulative mean over the current and earlier frames in each chunk. The loss combines a MeanFlow derivative target with a masked one-step RGB endpoint loss. At inference, the model reads ring RGB and samples Gaussian noise. Only the evaluation overlay reads the target and its mask.
 
